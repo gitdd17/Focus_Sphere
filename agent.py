@@ -1,5 +1,3 @@
-# FocusSphere_SaaS/agent.py
-
 import time
 import requests
 import json
@@ -9,11 +7,11 @@ from datetime import datetime
 # Import configuration variables from config.py
 from config import FIREBASE_API_KEY, REALTIME_DB_URL
 
-# --- CONFIGURATION (The "AI" logic MVP) ---
+# --- CONFIGURATION (AI Behavioral Logic) ---
 # Define what the agent considers a "Focus" or "Distraction" app
 FOCUS_APPS = [
     "vscode", "pycharm", "jira", "trello", "figma", "notion", 
-    "excel", "word", "outlook" # Lowercase for easy matching
+    "excel", "word", "outlook"
 ]
 
 DISTRACTION_APPS = [
@@ -21,44 +19,39 @@ DISTRACTION_APPS = [
     "spotify", "game", "steam", "whatsapp"
 ]
 
-# --- VARIABLES ---
+# --- STATE VARIABLES ---
 # Generate an anonymous ID for this session
 EMPLOYEE_ID = f"Employee_{random.randint(100, 999)}" 
 FOCUS_MINUTES = 0
 SWITCH_COUNT = 0
 LAST_APP_TYPE = "NEUTRAL"
-LAST_SENT_TIME = time.time()
 
-# Realtime Database URL structure: Base URL + path/metrics + .json + auth key
+# Firebase Realtime Database URL
 FIREBASE_URL = f"{REALTIME_DB_URL}/metrics.json?auth={FIREBASE_API_KEY}" 
 
 # --- FUNCTIONS ---
 
 def get_active_window_title_simulated():
     """Simulates active app detection by asking for user input."""
-    # In a real app, this would use a library like pynput or psutil to read the OS
     return input(f"\n[{datetime.now().strftime('%H:%M:%S')}] Enter active app name (e.g., 'vscode', 'youtube', 'outlook') for {EMPLOYEE_ID}: ").lower().strip()
 
 def calculate_scores(current_app):
     """
-    Core AI Behavioral Analytics MVP Logic:
-    1. Classifies app type.
-    2. Calculates focus minutes.
-    3. Calculates context switch count (Burnout Indicator).
+    Calculates Focus Minutes, Context Switch Count, and the Burnout Risk Score 
+    based on the current active application.
     """
     global FOCUS_MINUTES, SWITCH_COUNT, LAST_APP_TYPE
     
     app_type = "NEUTRAL"
 
-    # 1. App Classification
+    # 1. App Classification and Focus Minute accumulation
     if any(app in current_app for app in FOCUS_APPS):
         app_type = "FOCUS"
-        FOCUS_MINUTES += 1 # Every minute (loop iteration) in focus adds to the count
+        FOCUS_MINUTES += 1
     elif any(app in current_app for app in DISTRACTION_APPS):
         app_type = "DISTRACTION"
     
-    # 2. Burnout/Context Switch Logic
-    # Detects switches between a Focus state and a Distraction state
+    # 2. Context Switch Logic (Switch between Focus and Distraction)
     if (LAST_APP_TYPE == "FOCUS" and app_type == "DISTRACTION") or \
        (LAST_APP_TYPE == "DISTRACTION" and app_type == "FOCUS"):
         SWITCH_COUNT += 1
@@ -67,12 +60,11 @@ def calculate_scores(current_app):
     if app_type != "NEUTRAL":
         LAST_APP_TYPE = app_type
 
-    # 3. Burnout Score Calculation (Higher score = Higher risk)
-    # The score is SWITCH_COUNT divided by Total Active Time (Focus Minutes + 1 to prevent /0)
-    # A high number of switches in a short focus time leads to a high score.
+    # 3. Burnout Score: Switches divided by Total Active Time (Higher score = Higher risk)
+    # The score is capped at 1.0.
     burnout_score = min(1.0, SWITCH_COUNT / (FOCUS_MINUTES + 1)) 
 
-    # Prepare data payload (Only anonymized metrics are included)
+    # Prepare data payload with only anonymized metrics
     return {
         "employee_id": EMPLOYEE_ID,
         "timestamp": datetime.now().isoformat(),
@@ -84,7 +76,7 @@ def calculate_scores(current_app):
 def send_data_to_firebase(data):
     """Sends the calculated, ANONYMIZED metrics to the Firebase Realtime Database."""
     try:
-        # Data is sent as a POST request to add a new record to the 'metrics' path
+        # POST request adds a new record to the 'metrics' path
         response = requests.post(FIREBASE_URL, data=json.dumps(data))
         response.raise_for_status()
         print(f"  --> Data SENT. Focus: {data['focus_minutes']} min | Switches: {data['context_switch_count']} | Burnout: {data['burnout_score']}")
@@ -106,14 +98,14 @@ if __name__ == "__main__":
             # 1. Collect Data (Simulated Input)
             current_app = get_active_window_title_simulated()
 
-            # 2. Calculate Metrics (AI Logic MVP)
+            # 2. Calculate Metrics
             metrics = calculate_scores(current_app)
             
             # 3. Send Anonymized Metrics to Cloud
             send_data_to_firebase(metrics)
             
             # Wait for 60 seconds (simulating 1 minute of work)
-            time.sleep(60) # Wait for a full minute
+            time.sleep(60)
             
         except KeyboardInterrupt:
             print("\nAgent stopped by user. Final Focus Minutes:", FOCUS_MINUTES)

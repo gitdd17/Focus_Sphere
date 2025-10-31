@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import requests
-from config import FIREBASE_API_KEY, REALTIME_DB_URL # Import your keys/URL
+from config import FIREBASE_API_KEY, REALTIME_DB_URL # Import your Firebase keys/URL
 
 # --- CONFIGURATION ---
 # Define the URL path to fetch all metrics data
@@ -22,7 +22,7 @@ st.markdown(
     
     /* Target Streamlit Headers/Titles for Blue Color */
     h1, h2, h3 {
-        color: #007bff; /* Primary Blue for headings (Kept for blue/white theme accent) */
+        color: #007bff; /* Primary Blue for headings */
     }
     
     /* Animation Keyframes */
@@ -51,7 +51,7 @@ st.markdown(
     }
     .metric-title {
         font-size: 16px;
-        color: #333333; /* Changed to dark gray for clear, near-black text */
+        color: #333333; /* Dark gray for clear, near-black text */
         margin-bottom: 5px;
         font-weight: 600;
     }
@@ -61,17 +61,17 @@ st.markdown(
         line-height: 1.1;
     }
     
-    /* Specific Card Background/Border Colors (light and complementary) */
+    /* Specific Card Background/Border Colors */
     .focus-card { background-color: #e6f7ff; border-left: 5px solid #007bff; }
     .switch-card { background-color: #f0f8ff; border-left: 5px solid #007bff; }
     .burnout-card { background-color: #f0f8ff; border-left: 5px solid #007bff; }
     
-    /* Specific Value Text Colors (used in create_kpi_card - kept for signaling risk) */
+    /* Specific Value Text Colors (for signaling risk) */
     .burnout-low { color: #28a745; } /* Green */
     .burnout-medium { color: #ff9900; } /* Orange */
     .burnout-high { color: #dc3545; } /* Red */
 
-    /* Privacy Alert Styling - Used primary green for trust */
+    /* Privacy Alert Styling */
     .privacy-box {
         padding: 20px;
         border-radius: 12px;
@@ -93,9 +93,9 @@ st.markdown(
 st.set_page_config(layout="wide", page_title="FocusSphere: Privacy-First Productivity")
 
 # --- DATA FETCHING FUNCTION ---
-@st.cache_data(ttl=60) # Caches data for 60 seconds to save on API calls
+@st.cache_data(ttl=60) # Caches data for 60 seconds
 def fetch_metrics():
-    """Fetches all records from the Firebase Realtime Database."""
+    """Fetches all records from the Firebase Realtime Database and cleans the data."""
     try:
         response = requests.get(FIREBASE_URL)
         response.raise_for_status() # Check for HTTP errors
@@ -103,21 +103,21 @@ def fetch_metrics():
         data = response.json()
         
         if data:
-            # Realtime DB returns a dict with auto-generated keys; convert to a list of records
+            # Convert the dict of records to a list for DataFrame creation
             records = [item for item in data.values()]
             df = pd.DataFrame(records)
             
             # Data Cleaning and Type Conversion
             df['timestamp'] = pd.to_datetime(df['timestamp'])
             for col in ['focus_minutes', 'context_switch_count', 'burnout_score']:
-                # Ensure all key metrics are treated as numbers
+                # Convert key metrics to numbers, coercing errors and filling NaN with 0
                 df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
             
             return df
         return pd.DataFrame()
         
     except requests.exceptions.RequestException as e:
-        st.error(f"❌ DASHBOARD ERROR: Failed to fetch data. Check your REALTIME_DB_URL and API Key in config.py. Error: {e}")
+        st.error(f"❌ DASHBOARD ERROR: Failed to fetch data. Check your REALTIME_DB_URL and API Key. Error: {e}")
         return pd.DataFrame()
 
 
@@ -125,9 +125,8 @@ def fetch_metrics():
 def create_kpi_card(title, value, unit, css_class, value_class=""):
     """
     Generates a styled KPI card using custom HTML/CSS.
-    value_class is used to apply a specific color class to the metric value text.
+    value_class is used to apply a specific color class to the metric value text (e.g., 'burnout-high').
     """
-    # value_class is used here for color (e.g., 'burnout-high')
     value_html = f'<div class="metric-value {value_class}">{value}{unit}</div>'
         
     html = f"""
@@ -140,7 +139,7 @@ def create_kpi_card(title, value, unit, css_class, value_class=""):
 
 
 # --- STREAMLIT DASHBOARD LAYOUT ---
-st.title("FocusSphere Analytics")
+st.title("FocusSphere Analytics ")
 st.markdown("### Team Productivity Overview (Privacy-Aware)")
 
 # Fetch and process data
@@ -150,7 +149,7 @@ if not df.empty:
     
     st.markdown("---")
     
-    # Get the latest metric for each employee ID
+    # Get the latest metric for each unique employee ID
     latest_metrics = df.groupby('employee_id').agg({
         'focus_minutes': 'last', 
         'context_switch_count': 'last',
@@ -162,7 +161,7 @@ if not df.empty:
     avg_burnout = latest_metrics['burnout_score'].mean()
     total_switches = latest_metrics['context_switch_count'].sum()
 
-    # Determine Burnout Color Class (used in create_kpi_card)
+    # Determine Burnout Color Class based on score
     if avg_burnout >= 0.5:
         burnout_color_class = "burnout-high"
     elif avg_burnout >= 0.2:
@@ -171,7 +170,7 @@ if not df.empty:
         burnout_color_class = "burnout-low"
 
 
-    # --- 4.3 Visualize Key Performance Indicators (KPIs) with custom cards ---
+    # --- Visualize Key Performance Indicators (KPIs) with custom cards ---
     st.header("Key Team Metrics")
     col1, col2, col3 = st.columns(3)
     
@@ -192,7 +191,7 @@ if not df.empty:
         )
 
     with col3:
-        # Pass the specific color class for the value text (using green/orange/red for risk)
+        # Pass the specific color class for the value text 
         create_kpi_card(
             title="Avg. Team Burnout Risk Score", 
             value=f"{avg_burnout:.2f}", 
@@ -207,11 +206,10 @@ if not df.empty:
     st.header("Focus & Burnout Trend (Last 10 Measurements)")
     st.caption("Tracking the team's combined performance over recent activity.")
     
-    # Group data by time (e.g., last 10 submissions) for the line chart
-    # We take the last N points to show the trend during the demo
+    # Get the last 10 points to show the recent trend
     time_series_data = df.sort_values(by='timestamp').tail(10) 
     
-    # Create a simplified 'Time' column for the X-axis
+    # Create a simplified 'Time' column for the X-axis label
     time_series_data['Time'] = time_series_data['timestamp'].dt.strftime('%H:%M:%S')
 
     # Create a trend line chart
@@ -241,7 +239,8 @@ if not df.empty:
                 help="Minutes of uninterrupted work reported in the last cycle.", 
                 format="%f min", 
                 min_value=0, 
-                max_value=max(latest_metrics['focus_minutes'].max(), 60) # Max 60 for better visualization
+                # Max 60 for better visualization, unless max is higher
+                max_value=max(latest_metrics['focus_minutes'].max(), 60) 
             ),
             "context_switch_count": st.column_config.NumberColumn(
                 "Context Switches (Last Metric)", 
@@ -259,7 +258,7 @@ else:
     st.warning("⏳ Waiting for data. Please run the Python agent (`python agent.py`) to start collecting anonymous metrics.")
 
 
-# --- CRUCIAL PRIVACY PITCH SECTION (Refined Styling) ---
+# --- CRUCIAL PRIVACY PITCH SECTION ---
 st.markdown("---")
 st.header("🔒 Privacy-First Compliance")
 st.markdown("""
